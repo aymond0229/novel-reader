@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#f6f1e7">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg">
+<link rel="apple-touch-icon" href="icon-192.png">
+<title>小说阅读</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body data-theme="paper">
+
+<!-- 书架 -->
+<section id="v-lib" class="view">
+  <header class="bar"><h1>我的书架</h1><button id="btn-search" class="ghost">🔍</button><button id="btn-all-hl" class="ghost">⭐ 句子</button></header>
+  <main class="pad">
+    <form id="add-form" class="card">
+      <input id="add-url" type="url" inputmode="url" placeholder="粘贴小说目录页或章节网址" required>
+      <input id="add-name" type="text" placeholder="书名（可不填，自动识别）">
+      <button class="primary">添加并开始阅读</button>
+      <button type="button" id="btn-import" class="import-btn">📥 导入书籍文件（离线）</button>
+      <input type="file" id="import-file" accept=".json,application/json" hidden>
+    </form>
+    <div id="lib-list"></div>
+    <p id="lib-empty" class="hint">还没有书。打开任意小说网站，复制某一章的网址，粘贴到上面即可。</p>
+  </main>
+</section>
+
+<!-- 阅读器 -->
+<section id="v-read" class="view" hidden>
+  <header class="bar reader-bar" id="r-top">
+    <button id="r-back" class="ghost">‹ 书架</button>
+    <span id="r-title" class="ellipsis"></span>
+    <button id="r-search" class="ghost">🔍</button><button id="r-set" class="ghost">Aa</button>
+  </header>
+  <div id="r-scroll"><article id="r-body"></article></div>
+  <div id="r-status" class="status" hidden></div>
+  <footer class="bar reader-bar" id="r-bottom">
+    <button id="r-prev" class="ghost">上一章</button>
+    <button id="r-toc" class="ghost">目录</button>
+    <button id="r-hl" class="ghost">⭐ 句子</button>
+    <button id="r-next" class="ghost">下一章</button>
+  </footer>
+  <div id="sel-bar" hidden>
+    <button id="sel-add">高亮这句</button>
+    <button id="sel-note">高亮+备注</button>
+  </div>
+</section>
+
+<!-- 搜索 -->
+<section id="v-search" class="view" hidden>
+  <header class="bar"><button id="sr-back" class="ghost">‹ 返回</button><input id="sr-q" type="search" placeholder="搜索句子或词语" enterkeyhint="search" autocomplete="off"></header>
+  <div class="scope" id="sr-scope"><button data-s="book">当前这本</button><button data-s="all">全部书</button><button data-s="hl">我的高亮</button></div>
+  <main class="pad"><p id="sr-info" class="hint"></p><div id="sr-list"></div></main>
+</section>
+
+<!-- 句子收藏 -->
+<section id="v-hl" class="view" hidden>
+  <header class="bar"><button id="hl-back" class="ghost">‹ 返回</button><h1 id="hl-title">收藏的句子</h1><button id="hl-export" class="ghost">导出</button></header>
+  <main class="pad"><div id="tag-bar" class="tagbar"></div><div id="hl-list"></div><p id="hl-empty" class="hint" hidden>还没有高亮。阅读时长按选中文字，点“高亮这句”。</p></main>
+</section>
+
+<!-- 设置面板 -->
+<div id="settings" hidden>
+  <div class="sheet">
+    <label>字号 <input id="s-size" type="range" min="15" max="30" step="1"></label>
+    <label>行距 <input id="s-line" type="range" min="1.4" max="2.4" step="0.1"></label>
+    <div class="themes">
+      <button data-t="paper">纸张</button><button data-t="sepia">护眼</button>
+      <button data-t="dark">夜间</button><button data-t="black">纯黑</button>
+    </div>
+    <button id="s-close" class="primary">完成</button>
+  </div>
+</div>
+
+<!-- 高亮操作 -->
+<div id="hl-menu" hidden>
+  <div class="sheet">
+    <p id="hm-text" class="hm-text"></p>
+    <p id="hm-note" class="hint"></p>
+    <div class="row"><button id="hm-card">🖼 分享卡片</button><button id="hm-tag">🏷 标签</button></div>
+    <div class="row"><button id="hm-copy">复制</button><button id="hm-edit">备注</button><button id="hm-del" class="danger">取消高亮</button></div>
+    <button id="hm-close" class="ghost">关闭</button>
+  </div>
+</div>
+
+<!-- 目录 -->
+<div id="toc-modal" hidden>
+  <div class="sheet">
+    <b id="toc-head">目录</b>
+    <div id="toc-list"></div>
+    <button id="toc-close" class="ghost">关闭</button>
+  </div>
+</div>
+
+<!-- 分享书卡 -->
+<div id="card-modal" hidden>
+  <div class="sheet">
+    <canvas id="card-cv"></canvas>
+    <div class="themes" id="card-themes"></div>
+    <div class="row"><button id="card-save" class="primary">保存图片</button><button id="card-share">分享</button></div>
+    <button id="card-close" class="ghost">关闭</button>
+  </div>
+</div>
+
+<div id="toast" hidden></div>
+<script src="app.js"></script>
+</body>
+</html>
