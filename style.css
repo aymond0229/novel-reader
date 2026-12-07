@@ -25,7 +25,7 @@ input[type=url],input[type=text]{width:100%;font:inherit;padding:11px 12px;borde
 .book .x{color:var(--sub);background:none;border:none;font-size:18px}
 /* 阅读器 */
 #r-scroll{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:0 20px}
-#r-body{max-width:720px;margin:0 auto;padding:18px 0 40vh;font-size:var(--fs);line-height:var(--lh)}
+#r-body{max-width:720px;margin:0 auto;padding:18px 0 65vh;font-size:var(--fs);line-height:var(--lh)}
 #r-body h2{font-size:1.25em;line-height:1.4;margin:.4em 0 1em}
 #r-body p{margin:0 0 .9em;text-indent:2em;text-align:justify;word-break:break-all}
 #r-body .end{text-align:center;margin-top:2em}
@@ -93,3 +93,38 @@ mark.has-note{border-bottom:2px solid var(--accent)}
 .sr-item mark{padding:0 1px}
 #r-body p.flash{animation:flash 2.8s ease-out}
 @keyframes flash{0%,60%{background:var(--hl)}100%{background:transparent}}
+
+/* 底部栏 5 个按钮 */
+#r-bottom button{padding:8px 4px;font-size:14px;white-space:nowrap}
+/* 翻页动画 */
+.flip-wrap{position:absolute;inset:0;z-index:4;perspective:1600px;pointer-events:none;overflow:hidden}
+.flip{position:absolute;inset:0;transform-origin:left center;background:var(--bg);backface-visibility:hidden;box-shadow:8px 0 30px rgba(0,0,0,.35);transition:transform .8s cubic-bezier(.5,.05,.25,1),box-shadow .8s}
+.flip.rev{transform-origin:right center;box-shadow:-8px 0 30px rgba(0,0,0,.35)}
+.flip-wrap.go .flip{transform:rotateY(-105deg);box-shadow:0 0 0 rgba(0,0,0,0)}
+.flip-wrap.go .flip.rev{transform:rotateY(105deg)}
+.flip-shade{position:absolute;inset:0;background:linear-gradient(to right,rgba(0,0,0,.3),rgba(0,0,0,0) 55%);transition:opacity .8s}
+.flip-shade.rev{background:linear-gradient(to left,rgba(0,0,0,.3),rgba(0,0,0,0) 55%)}
+.flip-wrap.go .flip-shade{opacity:0}
+#flip-scroll{position:absolute;inset:0;overflow:hidden;padding:0 20px;background:var(--bg)}
+#flip-body{max-width:720px;margin:0 auto;padding:18px 0 65vh;font-size:var(--fs);line-height:var(--lh)}
+#flip-body h2{font-size:1.25em;line-height:1.4;margin:.4em 0 1em}
+#flip-body p{margin:0 0 .9em;text-indent:2em;text-align:justify;word-break:break-all}
+#flip-body .end{text-align:center;margin-top:2em}
+#flip-body .end button{margin:6px;min-width:120px}
+/* 播放面板 / 暂停按钮 */
+#play-pill{position:absolute;top:calc(env(safe-area-inset-top) + 62px);right:12px;z-index:8;background:var(--accent);color:#fff;border:none;border-radius:999px;padding:8px 14px;font-size:14px;box-shadow:0 3px 12px rgba(0,0,0,.3);opacity:.92}
+#play-pill[hidden]{display:none}
+#play-panel{position:absolute;left:10px;right:10px;bottom:calc(env(safe-area-inset-bottom) + 68px);z-index:8;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:12px;box-shadow:0 6px 24px rgba(0,0,0,.28);display:flex;flex-direction:column;gap:10px;max-height:62vh;overflow-y:auto}
+#play-panel[hidden]{display:none}
+#v-read.immersive #play-panel{display:none}
+.pp-tabs{display:flex;gap:8px;align-items:center}
+.pp-tabs button[data-pt]{flex:1;padding:7px 4px;font-size:14px;color:var(--sub)}
+.pp-tabs button.on{background:var(--accent);border-color:var(--accent);color:#fff}
+.pp-row{display:flex;gap:10px;align-items:center;justify-content:space-between}
+.pp-row .primary{flex:none}
+#play-panel label{display:flex;align-items:center;gap:8px;font-size:14px}
+#play-panel label input[type=range]{flex:1;min-width:0}
+#play-panel select{flex:1;min-width:0;font:inherit;font-size:14px;padding:6px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--fg)}
+#play-panel .hint{margin:0;text-align:left;font-size:12px}
+#r-body p.speaking{background:color-mix(in srgb,var(--hl) 40%,transparent);border-radius:6px}
+.sheet label input[type=checkbox]{width:22px;height:22px}

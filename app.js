@@ -41,7 +41,7 @@ const DB = (() => {
 })();
 
 // ================= 设置 =================
-const prefs = Object.assign({ size: 19, line: 1.8, theme: 'paper' }, JSON.parse(localStorage.getItem('prefs') || '{}'));
+const prefs = Object.assign({ size: 19, line: 1.8, theme: 'paper', autoSpeed: 12, flip: true, ttsRate: 1, ttsPitchD: 1.15, voiceN: '', voiceD: '' }, JSON.parse(localStorage.getItem('prefs') || '{}'));
 function applyPrefs() {
   document.body.dataset.theme = prefs.theme;
   document.documentElement.style.setProperty('--fs', prefs.size + 'px');
@@ -55,6 +55,7 @@ $('s-size').value = prefs.size; $('s-line').value = prefs.line;
 $('s-size').oninput = e => { prefs.size = +e.target.value; applyPrefs(); };
 $('s-line').oninput = e => { prefs.line = +e.target.value; applyPrefs(); };
 document.querySelectorAll('.themes button').forEach(b => b.onclick = () => { prefs.theme = b.dataset.t; applyPrefs(); });
+$('s-flip').checked = !!prefs.flip; $('s-flip').onchange = e => { prefs.flip = e.target.checked; applyPrefs(); };
 $('r-set').onclick = () => $('settings').hidden = false;
 $('s-close').onclick = () => $('settings').hidden = true;
 
@@ -62,6 +63,7 @@ $('s-close').onclick = () => $('settings').hidden = true;
 const views = ['lib', 'read', 'hl', 'search'];
 let lastView = 'lib';
 function show(v) {
+  if (v !== 'read') stopPlay();
   views.forEach(n => $('v-' + n).hidden = n !== v);
   lastView = v;
 }
@@ -172,6 +174,7 @@ async function loadChapter(url, para = 0, frac = 0) {
       flashPara = null;
     });
     if (chapter.next) fetchChapter(chapter.next).catch(() => {}); // 预加载下一章
+    if (play.mode === 'tts') { if (play.paused) tts.cur = { i: para, k: 0 }; else ttsStart(para); }   // 朗读时换章：从新章继续读
   } catch (err) {
     if (token !== loadingToken) return;
     if (!navigator.onLine || /Failed to fetch|Load failed|NetworkError/i.test(err.message)) err = new Error('这一章还没有下载到手机，当前也连不上电脑。请回到家里 WiFi 下用“⬇ 下载全书”。');
@@ -205,8 +208,8 @@ function rerenderParas() { // 只刷新段落，保持滚动位置
   scroller.scrollTop = top;
 }
 
-function goNext() { if (chapter && chapter.next) loadChapter(chapter.next); else toast('没有下一章了'); }
-function goPrev() { if (chapter && chapter.prev) loadChapter(chapter.prev); else toast('没有上一章了'); }
+function goNext() { if (chapter && chapter.next) return turnPage('next', () => loadChapter(chapter.next)); toast('没有下一章了'); }
+function goPrev() { if (chapter && chapter.prev) return turnPage('prev', () => loadChapter(chapter.prev)); toast('没有上一章了'); }
 $('r-next').onclick = goNext; $('r-prev').onclick = goPrev;
 $('r-back').onclick = () => { saveProgress(); show('lib'); renderLib(); };
 $('r-hl').onclick = () => { saveProgress(); openHighlights(book.id); };
@@ -636,4 +639,215 @@ async function openBookAt(id, url, para) {
   localStorage.setItem('lastBook', id);
   highlights = await DB.hlByBook(id); show('read'); $('r-title').textContent = book.name;
   flashPara = para; await loadChapter(url, para, 0);
+}
+
+
+// ================= 翻页动画 =================
+function makeFlip(dir) {
+  const wrap = document.createElement('div'); wrap.className = 'flip-wrap';
+  const shade = document.createElement('div'); shade.className = 'flip-shade' + (dir === 'prev' ? ' rev' : '');
+  const pg = document.createElement('div'); pg.className = 'flip' + (dir === 'prev' ? ' rev' : '');
+  const sc = scroller.cloneNode(true); sc.id = 'flip-scroll';
+  const fb = sc.querySelector('#r-body'); if (fb) fb.id = 'flip-body';
+  sc.style.paddingTop = getComputedStyle(scroller).paddingTop;
+  pg.appendChild(sc); wrap.append(shade, pg);
+  $('v-read').appendChild(wrap);
+  sc.scrollTop = scroller.scrollTop;
+  return wrap;
+}
+async function turnPage(dir, fn) {
+  if (!prefs.flip || matchMedia('(prefers-reduced-motion: reduce)').matches) return fn();
+  const wrap = makeFlip(dir);
+  try { await fn(); } catch (e) { wrap.remove(); throw e; }
+  await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+  wrap.classList.add('go');
+  setTimeout(() => wrap.remove(), 950);
+}
+
+// ================= 播放：自动滚动 + 朗读 =================
+const play = { mode: null, paused: false };
+let wakeLock = null;
+async function keepAwake(on) {
+  try {
+    if (on) { if (!wakeLock && navigator.wakeLock) { wakeLock = await navigator.wakeLock.request('screen'); wakeLock.addEventListener('release', () => wakeLock = null); } }
+    else if (wakeLock) { await wakeLock.release(); wakeLock = null; }
+  } catch {}
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden && play.mode && !play.paused) keepAwake(true); });
+
+function topParaIndex() {
+  const top = scroller.scrollTop; let idx = 0;
+  for (const p of body.querySelectorAll('p[data-i]')) { idx = +p.dataset.i; if (p.offsetTop + p.offsetHeight > top + 4) break; }
+  return idx;
+}
+function playUi() {
+  const run = !!play.mode;
+  $('play-pill').hidden = !run;
+  $('play-pill').textContent = play.paused ? '▶ 继续' : '⏸ 暂停';
+  $('auto-toggle').textContent = play.mode === 'auto' ? '■ 停止滚动' : '▶ 开始滚动';
+  $('tts-toggle').textContent = play.mode === 'tts' ? '■ 停止朗读' : '▶ 开始朗读';
+}
+function stopPlay() {
+  cancelAnimationFrame(autoRaf); autoRaf = 0; autoTurning = false;
+  tts.gen++; try { if (TTS_OK) speechSynthesis.cancel(); } catch {}
+  clearTimeout(sleepT);
+  document.querySelectorAll('#r-body p.speaking').forEach(p => p.classList.remove('speaking'));
+  play.mode = null; play.paused = false; keepAwake(false); playUi();
+}
+function pausePlay() {
+  if (!play.mode || play.paused) return;
+  play.paused = true; keepAwake(false);
+  if (play.mode === 'auto') { cancelAnimationFrame(autoRaf); autoRaf = 0; }
+  else { tts.gen++; try { speechSynthesis.cancel(); } catch {} }
+  playUi();
+}
+function resumePlay() {
+  if (!play.mode || !play.paused) return;
+  play.paused = false; keepAwake(true);
+  if (play.mode === 'auto') { autoLast = performance.now(); autoRaf = requestAnimationFrame(autoLoop); }
+  else ttsStart(tts.cur.i, tts.cur.k);
+  playUi();
+}
+$('play-pill').onclick = () => play.paused ? resumePlay() : pausePlay();
+$('r-play').onclick = () => { const p = $('play-panel'); p.hidden = !p.hidden; if (!p.hidden) { $('v-read').classList.remove('immersive'); syncPanel(); } };
+$('pp-close').onclick = () => $('play-panel').hidden = true;
+document.querySelectorAll('[data-pt]').forEach(b => b.onclick = () => {
+  document.querySelectorAll('[data-pt]').forEach(x => x.classList.toggle('on', x === b));
+  $('pp-auto').hidden = b.dataset.pt !== 'auto'; $('pp-tts').hidden = b.dataset.pt !== 'tts';
+});
+
+// ---- 自动滚动 ----
+let autoRaf = 0, autoAcc = 0, autoLast = 0, touching = false, touchTimer, autoTurning = false;
+function selActive() { const s = window.getSelection(); return !!(s && !s.isCollapsed); }
+function autoInfoText() {
+  const fs = prefs.size, lhPx = fs * prefs.line, cpl = Math.max(8, Math.floor(body.clientWidth / fs));
+  const cpm = Math.round(prefs.autoSpeed / lhPx * cpl * 60 / 10) * 10;
+  return `≈ ${cpm} 字/分钟`;
+}
+function syncPanel() {
+  $('auto-speed').value = prefs.autoSpeed; $('auto-info').textContent = autoInfoText();
+  $('tts-rate').value = prefs.ttsRate; $('tts-rate-v').textContent = prefs.ttsRate.toFixed(2) + '×';
+  $('tts-pitch').value = prefs.ttsPitchD; playUi();
+}
+$('auto-speed').oninput = e => { prefs.autoSpeed = +e.target.value; applyPrefs(); $('auto-info').textContent = autoInfoText(); };
+function startAuto() {
+  stopPlay(); play.mode = 'auto'; play.paused = false; autoAcc = 0; autoLast = performance.now();
+  $('v-read').classList.add('immersive'); keepAwake(true); playUi();
+  autoRaf = requestAnimationFrame(autoLoop);
+  toast('开始自动滚动，点屏幕可调出面板调速度');
+}
+$('auto-toggle').onclick = () => play.mode === 'auto' ? stopPlay() : startAuto();
+function autoLoop(ts) {
+  if (play.mode !== 'auto' || play.paused) return;
+  const dt = Math.min(0.1, (ts - autoLast) / 1000); autoLast = ts;
+  if (!touching && !selActive() && !autoTurning) {
+    autoAcc += prefs.autoSpeed * dt;
+    const dpr = window.devicePixelRatio || 1, step = Math.floor(autoAcc * dpr) / dpr;
+    if (step > 0) { scroller.scrollTop += step; autoAcc -= step; }
+    const end = body.querySelector('.end');
+    if (end && end.getBoundingClientRect().top < scroller.getBoundingClientRect().top + scroller.clientHeight * 0.35) {
+      if (chapter.next) { autoTurning = true; Promise.resolve(goNext()).finally(() => { autoTurning = false; autoAcc = 0; }); }
+      else { stopPlay(); toast('已读到最后一章'); return; }
+    }
+  }
+  autoRaf = requestAnimationFrame(autoLoop);
+}
+const holdTouch = () => { touching = true; clearTimeout(touchTimer); };
+const freeTouch = () => { clearTimeout(touchTimer); touchTimer = setTimeout(() => touching = false, 1500); };
+scroller.addEventListener('touchstart', holdTouch, { passive: true });
+scroller.addEventListener('touchend', freeTouch, { passive: true });
+scroller.addEventListener('touchcancel', freeTouch, { passive: true });
+scroller.addEventListener('wheel', () => { holdTouch(); freeTouch(); }, { passive: true });
+
+// ---- 朗读：旁白 / 对白分开声 ----
+const TTS_OK = 'speechSynthesis' in window && 'SpeechSynthesisUtterance' in window;
+const tts = { gen: 0, cur: { i: 0, k: 0 } };
+let sleepT;
+if (!TTS_OK) $('pt-tts').hidden = true;
+
+// 按引号把一段拆成 旁白/对白
+function ttsSegments(text) {
+  const re = /“[^”]*”|「[^」]*」|『[^』]*』|"[^"]*"|“[^”]*$/g;
+  const out = []; let last = 0, m;
+  while ((m = re.exec(text))) {
+    if (m.index > last) out.push({ t: text.slice(last, m.index), d: false });
+    out.push({ t: m[0], d: true }); last = re.lastIndex;
+  }
+  if (last < text.length) out.push({ t: text.slice(last), d: false });
+  return out;
+}
+// 再切成适合朗读引擎的小块（过长的句子有的引擎会中途停）
+function ttsChunks(text) {
+  const res = [];
+  for (const s of ttsSegments(text)) {
+    const clean = s.t.replace(/[“”「」『』"]/g, '').trim();
+    if (!clean) continue;
+    const parts = clean.match(/[^。！？!?；;…，,、：:]+[。！？!?；;…，,、：:]*|[。！？!?；;…，,、：:]+/g) || [clean];
+    let buf = '';
+    for (const p of parts) { if (buf && (buf + p).length > 70) { res.push({ t: buf, d: s.d }); buf = p; } else buf += p; }
+    if (buf) res.push({ t: buf, d: s.d });
+  }
+  return res.filter(c => /[一-鿿A-Za-z0-9]/.test(c.t));
+}
+const ttsVoices = () => TTS_OK ? speechSynthesis.getVoices().filter(v => /^(zh|cmn|yue)/i.test(v.lang)) : [];
+function fillVoices() {
+  if (!TTS_OK) return;
+  const vs = ttsVoices();
+  const mk = (sel, cur, first) => { sel.innerHTML = `<option value="">${first}</option>` + vs.map(v => `<option value="${esc(v.voiceURI)}">${esc(v.name)} (${esc(v.lang)})</option>`).join(''); sel.value = cur; };
+  mk($('tts-v-n'), prefs.voiceN, '系统默认中文'); mk($('tts-v-d'), prefs.voiceD, '与旁白相同（用音调区分）');
+}
+if (TTS_OK) { fillVoices(); speechSynthesis.addEventListener('voiceschanged', fillVoices); }
+const pickVoice = uri => uri ? (speechSynthesis.getVoices().find(v => v.voiceURI === uri) || null) : null;
+$('tts-v-n').onchange = e => { prefs.voiceN = e.target.value; applyPrefs(); };
+$('tts-v-d').onchange = e => { prefs.voiceD = e.target.value; applyPrefs(); };
+$('tts-pitch').oninput = e => { prefs.ttsPitchD = +e.target.value; applyPrefs(); };
+$('tts-rate').oninput = e => { prefs.ttsRate = +e.target.value; $('tts-rate-v').textContent = prefs.ttsRate.toFixed(2) + '×'; applyPrefs(); };
+$('tts-timer').onchange = () => setSleep();
+function setSleep() {
+  clearTimeout(sleepT); const m = +$('tts-timer').value;
+  if (m > 0 && play.mode === 'tts') sleepT = setTimeout(() => { stopPlay(); toast('定时时间到，已停止朗读'); }, m * 60000);
+}
+function startTts() {
+  if (!chapter) return;
+  if (!ttsVoices().length) toast('没找到中文语音，将使用系统默认；可在手机设置里下载中文语音');
+  stopPlay(); play.mode = 'tts'; play.paused = false; keepAwake(true); setSleep(); playUi();
+  ttsStart(topParaIndex());
+}
+$('tts-toggle').onclick = () => play.mode === 'tts' ? stopPlay() : startTts();
+
+function ttsStart(i, k = 0) {
+  try { speechSynthesis.cancel(); } catch {}
+  const gen = ++tts.gen;
+  setTimeout(() => speakPara(i, gen, k), 80);   // cancel 后稍等，避免部分浏览器吞掉下一句
+}
+function markSpeaking(i) {
+  body.querySelectorAll('p.speaking').forEach(p => p.classList.remove('speaking'));
+  const p = body.querySelector(`p[data-i="${i}"]`); if (!p) return;
+  p.classList.add('speaking');
+  const top = scroller.scrollTop, h = scroller.clientHeight;
+  if (!touching && (p.offsetTop < top + 10 || p.offsetTop + p.offsetHeight > top + h * 0.8)) scroller.scrollTo({ top: Math.max(0, p.offsetTop - h * 0.2), behavior: 'smooth' });
+}
+function speakPara(i, gen, startK = 0) {
+  if (gen !== tts.gen || play.mode !== 'tts') return;
+  if (i >= chapter.paragraphs.length) return ttsNextChapter(gen);
+  markSpeaking(i);
+  const chunks = ttsChunks(chapter.paragraphs[i]); let k = startK;
+  const next = () => {
+    if (gen !== tts.gen) return;
+    if (k >= chunks.length) return speakPara(i + 1, gen);
+    const c = chunks[k]; tts.cur = { i, k }; k++;
+    const u = new SpeechSynthesisUtterance(c.t);
+    const v = c.d ? (pickVoice(prefs.voiceD) || pickVoice(prefs.voiceN)) : pickVoice(prefs.voiceN);
+    u.lang = v ? v.lang : 'zh-CN'; if (v) u.voice = v;
+    u.rate = prefs.ttsRate; u.pitch = c.d ? prefs.ttsPitchD : 1;
+    u.onend = next;
+    u.onerror = e => { if (e.error === 'interrupted' || e.error === 'canceled') return; next(); };
+    speechSynthesis.speak(u);
+  };
+  next();
+}
+function ttsNextChapter(gen) {
+  if (gen !== tts.gen) return;
+  if (chapter.next) goNext();                 // 换章后 loadChapter 会接着朗读
+  else { stopPlay(); toast('已读到最后一章'); }
 }

@@ -40,9 +40,30 @@
   <footer class="bar reader-bar" id="r-bottom">
     <button id="r-prev" class="ghost">上一章</button>
     <button id="r-toc" class="ghost">目录</button>
+    <button id="r-play" class="ghost">🎧 播放</button>
     <button id="r-hl" class="ghost">⭐ 句子</button>
     <button id="r-next" class="ghost">下一章</button>
   </footer>
+  <button id="play-pill" hidden>⏸ 暂停</button>
+  <div id="play-panel" hidden>
+    <div class="pp-tabs">
+      <button data-pt="auto" class="on">自动滚动</button><button data-pt="tts" id="pt-tts">朗读</button><button id="pp-close" class="ghost">✕</button>
+    </div>
+    <div id="pp-auto">
+      <div class="pp-row"><button id="auto-toggle" class="primary">▶ 开始滚动</button><span id="auto-info" class="hint"></span></div>
+      <label>慢 <input id="auto-speed" type="range" min="2" max="80" step="1"> 快</label>
+      <p class="hint">手指一碰屏幕就暂停，松开 1.5 秒后继续。读到章末会自动翻到下一章。</p>
+    </div>
+    <div id="pp-tts" hidden>
+      <div class="pp-row"><button id="tts-toggle" class="primary">▶ 开始朗读</button>
+        <select id="tts-timer"><option value="0">不定时</option><option value="15">15分钟后停</option><option value="30">30分钟后停</option><option value="60">60分钟后停</option></select></div>
+      <label>语速 <input id="tts-rate" type="range" min="0.5" max="2" step="0.05"> <span id="tts-rate-v"></span></label>
+      <label>旁白 <select id="tts-v-n"></select></label>
+      <label>对白 <select id="tts-v-d"></select></label>
+      <label>对白音调 <input id="tts-pitch" type="range" min="0.6" max="1.6" step="0.05"></label>
+      <p class="hint">“引号里的话”当作对白，用另一个声音/音调；其余是旁白。从当前屏幕顶部开始读。</p>
+    </div>
+  </div>
   <div id="sel-bar" hidden>
     <button id="sel-add">高亮这句</button>
     <button id="sel-note">高亮+备注</button>
@@ -67,6 +88,7 @@
   <div class="sheet">
     <label>字号 <input id="s-size" type="range" min="15" max="30" step="1"></label>
     <label>行距 <input id="s-line" type="range" min="1.4" max="2.4" step="0.1"></label>
+    <label>翻页动画 <input type="checkbox" id="s-flip"></label>
     <div class="themes">
       <button data-t="paper">纸张</button><button data-t="sepia">护眼</button>
       <button data-t="dark">夜间</button><button data-t="black">纯黑</button>
