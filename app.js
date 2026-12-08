@@ -41,7 +41,7 @@ const DB = (() => {
 })();
 
 // ================= 设置 =================
-const prefs = Object.assign({ size: 19, line: 1.8, theme: 'paper', autoSpeed: 12, flip: true, ttsRate: 1, ttsPitchD: 1.15, voiceN: '', voiceD: '' }, JSON.parse(localStorage.getItem('prefs') || '{}'));
+const prefs = Object.assign({ size: 19, line: 1.8, theme: 'paper', autoSpeed: 12, flip: true, ttsRate: 1, ttsPitchD: 1.15, ttsPitchN: 1, ttsRateD: 1, ttsEmo: true, voiceN: '', voiceD: '' }, JSON.parse(localStorage.getItem('prefs') || '{}'));
 function applyPrefs() {
   document.body.dataset.theme = prefs.theme;
   document.documentElement.style.setProperty('--fs', prefs.size + 'px');
@@ -727,7 +727,9 @@ function autoInfoText() {
 function syncPanel() {
   $('auto-speed').value = prefs.autoSpeed; $('auto-info').textContent = autoInfoText();
   $('tts-rate').value = prefs.ttsRate; $('tts-rate-v').textContent = prefs.ttsRate.toFixed(2) + '×';
-  $('tts-pitch').value = prefs.ttsPitchD; playUi();
+  $('tts-pitch').value = prefs.ttsPitchD; $('tts-pitch-n').value = prefs.ttsPitchN;
+  $('tts-rate-d').value = prefs.ttsRateD; $('tts-rate-d-v').textContent = prefs.ttsRateD.toFixed(2) + '×'; $('tts-emo').checked = !!prefs.ttsEmo;
+  playUi();
 }
 $('auto-speed').oninput = e => { prefs.autoSpeed = +e.target.value; applyPrefs(); $('auto-info').textContent = autoInfoText(); };
 function startAuto() {
@@ -801,6 +803,46 @@ const pickVoice = uri => uri ? (speechSynthesis.getVoices().find(v => v.voiceURI
 $('tts-v-n').onchange = e => { prefs.voiceN = e.target.value; applyPrefs(); };
 $('tts-v-d').onchange = e => { prefs.voiceD = e.target.value; applyPrefs(); };
 $('tts-pitch').oninput = e => { prefs.ttsPitchD = +e.target.value; applyPrefs(); };
+$('tts-pitch-n').oninput = e => { prefs.ttsPitchN = +e.target.value; applyPrefs(); };
+$('tts-rate-d').oninput = e => { prefs.ttsRateD = +e.target.value; $('tts-rate-d-v').textContent = prefs.ttsRateD.toFixed(2) + '×'; applyPrefs(); };
+$('tts-emo').onchange = e => { prefs.ttsEmo = e.target.checked; applyPrefs(); };
+document.querySelectorAll('[data-pn]').forEach(b => b.onclick = () => { prefs.ttsPitchN = +b.dataset.pn; applyPrefs(); syncPanel(); });
+document.querySelectorAll('[data-pd]').forEach(b => b.onclick = () => { prefs.ttsPitchD = +b.dataset.pd; applyPrefs(); syncPanel(); });
+// 试听
+function ttsTry(d) {
+  if (play.mode === 'tts' && !play.paused) return toast('请先暂停或停止朗读，再试听');
+  try { speechSynthesis.cancel(); } catch {}
+  const u = ttsUtter(d ? '“你可知道，我等了你多久？”' : '月色清冷，山风拂过窗棂。', d);
+  setTimeout(() => speechSynthesis.speak(u), 80);
+}
+$('tts-try-n').onclick = () => ttsTry(false);
+$('tts-try-d').onclick = () => ttsTry(true);
+// 语气：按句末标点微调语速/音调；停顿：按标点留白
+function ttsEmo(t) {
+  if (!prefs.ttsEmo) return { r: 1, p: 1 };
+  if (/[！!]$/.test(t)) return { r: 1.06, p: 1.08 };
+  if (/[？?]$/.test(t)) return { r: 1, p: 1.1 };
+  if (/(…|\.\.\.)$/.test(t)) return { r: 0.9, p: 0.97 };
+  return { r: 1, p: 1 };
+}
+function ttsDelay(t) {
+  if (!prefs.ttsEmo) return 0;
+  if (/(…|\.\.\.)$/.test(t)) return 330;
+  if (/[！!？?]$/.test(t)) return 170;
+  if (/。$/.test(t)) return 120;
+  if (/[；;：:]$/.test(t)) return 100;
+  if (/[，,、]$/.test(t)) return 50;
+  return 0;
+}
+function ttsUtter(text, d) {
+  const u = new SpeechSynthesisUtterance(text);
+  const v = d ? (pickVoice(prefs.voiceD) || pickVoice(prefs.voiceN)) : pickVoice(prefs.voiceN);
+  u.lang = v ? v.lang : 'zh-CN'; if (v) u.voice = v;
+  const e = ttsEmo(text), clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
+  u.rate = clamp(prefs.ttsRate * (d ? prefs.ttsRateD : 1) * e.r, 0.4, 2.5);
+  u.pitch = clamp((d ? prefs.ttsPitchD : prefs.ttsPitchN) * e.p, 0.1, 2);
+  return u;
+}
 $('tts-rate').oninput = e => { prefs.ttsRate = +e.target.value; $('tts-rate-v').textContent = prefs.ttsRate.toFixed(2) + '×'; applyPrefs(); };
 $('tts-timer').onchange = () => setSleep();
 function setSleep() {
@@ -834,14 +876,12 @@ function speakPara(i, gen, startK = 0) {
   const chunks = ttsChunks(chapter.paragraphs[i]); let k = startK;
   const next = () => {
     if (gen !== tts.gen) return;
-    if (k >= chunks.length) return speakPara(i + 1, gen);
+    if (k >= chunks.length) { const dl = prefs.ttsEmo ? 320 : 0; return dl ? setTimeout(() => speakPara(i + 1, gen), dl) : speakPara(i + 1, gen); }
     const c = chunks[k]; tts.cur = { i, k }; k++;
-    const u = new SpeechSynthesisUtterance(c.t);
-    const v = c.d ? (pickVoice(prefs.voiceD) || pickVoice(prefs.voiceN)) : pickVoice(prefs.voiceN);
-    u.lang = v ? v.lang : 'zh-CN'; if (v) u.voice = v;
-    u.rate = prefs.ttsRate; u.pitch = c.d ? prefs.ttsPitchD : 1;
-    u.onend = next;
-    u.onerror = e => { if (e.error === 'interrupted' || e.error === 'canceled') return; next(); };
+    const u = ttsUtter(c.t, c.d);
+    const after = () => { const dl = ttsDelay(c.t); dl ? setTimeout(next, dl) : next(); };
+    u.onend = after;
+    u.onerror = e => { if (e.error === 'interrupted' || e.error === 'canceled') return; after(); };
     speechSynthesis.speak(u);
   };
   next();

@@ -128,3 +128,10 @@ mark.has-note{border-bottom:2px solid var(--accent)}
 #play-panel .hint{margin:0;text-align:left;font-size:12px}
 #r-body p.speaking{background:color-mix(in srgb,var(--hl) 40%,transparent);border-radius:6px}
 .sheet label input[type=checkbox]{width:22px;height:22px}
+
+.role{border:1px solid var(--line);border-radius:12px;padding:8px;display:flex;flex-direction:column;gap:8px}
+.role .pp-row{justify-content:flex-start}
+.role .pp-row b{flex:none;font-size:14px}
+button.mini{flex:none;padding:5px 10px;font-size:13px;border-radius:999px;color:var(--accent)}
+.presets{display:flex;gap:6px}
+#play-panel label input[type=checkbox]{width:20px;height:20px;flex:none}
