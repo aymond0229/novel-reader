@@ -74,8 +74,11 @@
     </div>
   </div>
   <div id="sel-bar" hidden>
-    <button id="sel-add">高亮这句</button>
-    <button id="sel-note">高亮+备注</button>
+    <button class="hc" data-c="huang"><i></i>喜欢</button>
+    <button class="hc" data-c="zhu"><i></i>金句</button>
+    <button class="hc" data-c="qing"><i></i>伏笔</button>
+    <button class="hc" data-c="ou"><i></i>泪点</button>
+    <button class="hc" id="sel-note"><i class="pen">✎</i>备注</button>
   </div>
 </section>
 
@@ -98,9 +101,11 @@
     <label>字号 <input id="s-size" type="range" min="15" max="30" step="1"></label>
     <label>行距 <input id="s-line" type="range" min="1.4" max="2.4" step="0.1"></label>
     <label>翻页动画 <input type="checkbox" id="s-flip"></label>
+    <label>每日一句 <input type="checkbox" id="s-daily"></label>
+    <div class="seg-row" id="font-row"><button data-f="serif">宋体（书卷）</button><button data-f="sans">黑体（简洁）</button></div>
     <div class="themes">
-      <button data-t="paper">纸张</button><button data-t="sepia">护眼</button>
-      <button data-t="dark">夜间</button><button data-t="black">纯黑</button>
+      <button data-t="paper">宣纸</button><button data-t="sepia">竹青</button>
+      <button data-t="candle">烛光</button><button data-t="dark">夜间</button><button data-t="black">纯黑</button>
     </div>
     <button id="s-close" class="primary">完成</button>
   </div>
@@ -111,6 +116,7 @@
   <div class="sheet">
     <p id="hm-text" class="hm-text"></p>
     <p id="hm-note" class="hint"></p>
+    <div class="row hm-colors"><button class="hc" data-hc="huang"><i></i>喜欢</button><button class="hc" data-hc="zhu"><i></i>金句</button><button class="hc" data-hc="qing"><i></i>伏笔</button><button class="hc" data-hc="ou"><i></i>泪点</button></div>
     <div class="row"><button id="hm-card">🖼 分享卡片</button><button id="hm-tag">🏷 标签</button></div>
     <div class="row"><button id="hm-copy">复制</button><button id="hm-edit">备注</button><button id="hm-del" class="danger">取消高亮</button></div>
     <button id="hm-close" class="ghost">关闭</button>
@@ -133,6 +139,16 @@
     <div class="themes" id="card-themes"></div>
     <div class="row"><button id="card-save" class="primary">保存图片</button><button id="card-share">分享</button></div>
     <button id="card-close" class="ghost">关闭</button>
+  </div>
+</div>
+
+<!-- 每日一句 -->
+<div id="daily" hidden>
+  <div class="daily-card">
+    <div class="daily-tag">今 日 一 句</div>
+    <p id="daily-text"></p>
+    <div id="daily-from"></div>
+    <div class="daily-acts"><button id="daily-go" class="ghost">翻开原文</button><button id="daily-close" class="ghost">进入书斋 ›</button></div>
   </div>
 </div>
 

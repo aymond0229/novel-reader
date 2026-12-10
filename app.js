@@ -41,11 +41,14 @@ const DB = (() => {
 })();
 
 // ================= 设置 =================
-const prefs = Object.assign({ size: 19, line: 1.8, theme: 'paper', autoSpeed: 12, flip: true, ttsRate: 1, ttsPitchD: 1.15, ttsPitchN: 1, ttsRateD: 1, ttsEmo: true, voiceN: '', voiceD: '' }, JSON.parse(localStorage.getItem('prefs') || '{}'));
+const prefs = Object.assign({ size: 19, line: 1.8, theme: 'paper', autoSpeed: 12, flip: true, ttsRate: 1, ttsPitchD: 1.15, ttsPitchN: 1, ttsRateD: 1, ttsEmo: true, voiceN: '', voiceD: '', font: 'serif', daily: true, hlColor: 'huang' }, JSON.parse(localStorage.getItem('prefs') || '{}'));
 function applyPrefs() {
   document.body.dataset.theme = prefs.theme;
   document.documentElement.style.setProperty('--fs', prefs.size + 'px');
   document.documentElement.style.setProperty('--lh', prefs.line);
+  document.documentElement.style.setProperty('--rf', prefs.font === 'sans' ? '-apple-system,"PingFang SC","Noto Sans SC","Microsoft YaHei",sans-serif' : '"Noto Serif SC","Noto Serif CJK SC","Source Han Serif SC","Songti SC","STSong","SimSun",serif');
+  document.querySelectorAll('.themes button[data-t]').forEach(b => b.classList.toggle('on', b.dataset.t === prefs.theme));
+  document.querySelectorAll('#font-row button').forEach(b => b.classList.toggle('on', b.dataset.f === prefs.font));
   localStorage.setItem('prefs', JSON.stringify(prefs));
   const m = document.querySelector('meta[name=theme-color]');
   m.content = getComputedStyle(document.body).getPropertyValue('--bg').trim() || '#f6f1e7';
@@ -54,7 +57,9 @@ applyPrefs();
 $('s-size').value = prefs.size; $('s-line').value = prefs.line;
 $('s-size').oninput = e => { prefs.size = +e.target.value; applyPrefs(); };
 $('s-line').oninput = e => { prefs.line = +e.target.value; applyPrefs(); };
-document.querySelectorAll('.themes button').forEach(b => b.onclick = () => { prefs.theme = b.dataset.t; applyPrefs(); });
+document.querySelectorAll('.themes button[data-t]').forEach(b => b.onclick = () => { prefs.theme = b.dataset.t; applyPrefs(); });
+document.querySelectorAll('#font-row button').forEach(b => b.onclick = () => { prefs.font = b.dataset.f; applyPrefs(); });
+$('s-daily').checked = !!prefs.daily; $('s-daily').onchange = e => { prefs.daily = e.target.checked; applyPrefs(); };
 $('s-flip').checked = !!prefs.flip; $('s-flip').onchange = e => { prefs.flip = e.target.checked; applyPrefs(); };
 $('r-set').onclick = () => $('settings').hidden = false;
 $('s-close').onclick = () => $('settings').hidden = true;
@@ -185,21 +190,24 @@ async function loadChapter(url, para = 0, frac = 0) {
 
 function paraHtml(text, i) {
   const segs = [];
-  for (const h of highlights) if (h.chapterUrl === chapter.reqUrl) for (const s of h.segs) if (s.p === i) segs.push({ ...s, id: h.id, note: !!h.note });
+  for (const h of highlights) if (h.chapterUrl === chapter.reqUrl) for (const s of h.segs) if (s.p === i) segs.push({ ...s, id: h.id, note: !!h.note, c: h.c || 'huang' });
   segs.sort((a, b) => a.s - b.s);
   let out = '', pos = 0;
   for (const s of segs) {
     const st = Math.max(s.s, pos), en = Math.min(s.e, text.length);
     if (en <= st) continue;
-    out += esc(text.slice(pos, st)) + `<mark data-h="${s.id}"${s.note ? ' class="has-note"' : ''}>${esc(text.slice(st, en))}</mark>`;
+    const cls = ['c-' + s.c, s.note ? 'has-note' : '', s.id === inkId ? 'ink' : ''].filter(Boolean).join(' ');
+    out += esc(text.slice(pos, st)) + `<mark data-h="${s.id}" class="${cls}">${esc(text.slice(st, en))}</mark>`;
     pos = en;
   }
   return out + esc(text.slice(pos));
 }
 function renderChapter() {
   const c = chapter;
-  body.innerHTML = `<h2>${esc(c.title)}</h2>` +
-    c.paragraphs.map((t, i) => `<p data-i="${i}">${paraHtml(t, i)}</p>`).join('') +
+  const seal = esc(((book && book.name) || c.title || '书').replace(/[《》\s]/g, '').charAt(0));
+  const vt = esc(c.title).replace(/(\d{1,3})/g, '<span class="tcy">$1</span>');
+  body.innerHTML = `<header class="ch-head"><h2 class="ch-title">${vt}</h2><div class="ch-line"></div><div class="ch-seal">${seal}</div></header>` +
+    c.paragraphs.map((t, i) => `<p data-i="${i}"${i === 0 ? ' class="ch-first"' : ''}>${paraHtml(t, i)}</p>`).join('') +
     `<div class="end"><button data-nav="prev"${c.prev ? '' : ' disabled'}>上一章</button><button class="primary" data-nav="next"${c.next ? '' : ' disabled'}>${c.next ? '下一章' : '没有下一章了'}</button></div>`;
 }
 function rerenderParas() { // 只刷新段落，保持滚动位置
@@ -264,29 +272,38 @@ function selectionSegs() {
 document.addEventListener('selectionchange', () => {
   $('sel-bar').hidden = !(lastView === 'read' && selectionSegs());
 });
-async function addHighlight(withNote) {
+let inkId = null;
+async function addHighlight(withNote, color) {
   const segs = selectionSegs(); if (!segs) return;
   const text = segs.map(s => chapter.paragraphs[s.p].slice(s.s, s.e)).join('\n');
   let note = '';
   if (withNote) { note = prompt('写点备注（可留空）：') || ''; }
-  const h = { id: uid(), bookId: book.id, bookName: book.name, chapterUrl: chapter.reqUrl, chapterTitle: chapter.title, segs, text, note, ts: Date.now() };
+  const h = { id: uid(), bookId: book.id, bookName: book.name, chapterUrl: chapter.reqUrl, chapterTitle: chapter.title, segs, text, note, c: color || prefs.hlColor || 'huang', ts: Date.now() };
   await DB.put('highlights', h); highlights.push(h);
   window.getSelection().removeAllRanges(); $('sel-bar').hidden = true;
-  rerenderParas(); toast('已高亮 ⭐');
+  if (color) { prefs.hlColor = color; applyPrefs(); }
+  inkId = h.id; rerenderParas(); inkId = null; toast('已收藏 ✦');
 }
-$('sel-add').onclick = () => addHighlight(false);
+document.querySelectorAll('#sel-bar [data-c]').forEach(b => b.onclick = () => addHighlight(false, b.dataset.c));
 $('sel-note').onclick = () => addHighlight(true);
 // 防止点按钮时选区丢失
-['sel-add', 'sel-note'].forEach(id => $(id).addEventListener('pointerdown', e => e.preventDefault()));
+document.querySelectorAll('#sel-bar button').forEach(b => b.addEventListener('pointerdown', e => e.preventDefault()));
 
 // ---- 点已有高亮 ----
 let menuId = null;
 function openHlMenu(id) {
   const h = highlights.find(x => x.id === id); if (!h) return;
-  menuId = id; $('hm-text').textContent = h.text; $('hm-note').textContent = h.note ? '备注：' + h.note : '';
+  menuId = id; document.querySelectorAll('.hm-colors [data-hc]').forEach(b => b.classList.toggle('on', b.dataset.hc === (h.c || 'huang')));
+  $('hm-text').textContent = h.text; $('hm-note').textContent = h.note ? '备注：' + h.note : '';
   $('hl-menu').hidden = false;
 }
 $('hm-close').onclick = () => $('hl-menu').hidden = true;
+document.querySelectorAll('.hm-colors [data-hc]').forEach(b => b.onclick = async () => {
+  const h = highlights.find(x => x.id === menuId); if (!h) return;
+  h.c = b.dataset.hc; await DB.put('highlights', h);
+  document.querySelectorAll('.hm-colors [data-hc]').forEach(x => x.classList.toggle('on', x === b));
+  inkId = h.id; rerenderParas(); inkId = null;
+});
 $('hl-menu').onclick = e => { if (e.target.id === 'hl-menu') $('hl-menu').hidden = true; };
 $('hm-card').onclick = () => { $('hl-menu').hidden = true; openCard(highlights.find(x => x.id === menuId)); };
 $('hm-tag').onclick = async () => { const h = highlights.find(x => x.id === menuId); $('hl-menu').hidden = true; await editTags(h); };
@@ -322,7 +339,7 @@ async function openHighlights(bookId) {
   let html = '', lastBook = null;
   for (const h of list) {
     if (!hlFilter && h.bookName !== lastBook) { html += `<div class="group">${esc(h.bookName)}</div>`; lastBook = h.bookName; }
-    html += `<div class="hl-item" data-id="${h.id}"><div class="q">${esc(h.text).replace(/\n/g, '<br>')}</div>
+    html += `<div class="hl-item" data-id="${h.id}"><div class="q c-${h.c || 'huang'}">${esc(h.text).replace(/\n/g, '<br>')}</div>
       ${h.note ? `<div class="n">✎ ${esc(h.note)}</div>` : ''}
       ${(h.tags || []).length ? `<div class="tags">${h.tags.map(t => `<span>#${esc(t)}</span>`).join('')}</div>` : ''}
       <div class="m">${esc(h.chapterTitle)} · ${new Date(h.ts).toLocaleDateString()}</div>
@@ -362,6 +379,7 @@ $('hl-export').onclick = () => {
 (async () => {
   try { if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js'); } catch {}
   await renderLib();
+  showDaily();
   // 打开APP时自动回到上次阅读的书
   const last = localStorage.getItem('lastBook');
   const books = await DB.all('books');
@@ -401,7 +419,7 @@ const CARD_THEMES = [
   { name: '胭脂', bg: '#f7e4e2', fg: '#3a2523', sub: '#a07a77', accent: '#b8403a', pill: '#efcfcc' }
 ];
 let cardH = null, cardTheme = 0;
-const SERIF = '"Songti SC","Noto Serif SC","Source Han Serif SC","STSong","SimSun",serif';
+const SERIF = '"Songti SC","Noto Serif SC","Noto Serif CJK SC","Source Han Serif SC","STSong","SimSun",serif';
 
 function wrapText(ctx, text, maxW) {
   const lines = [];
@@ -891,3 +909,25 @@ function ttsNextChapter(gen) {
   if (chapter.next) goNext();                 // 换章后 loadChapter 会接着朗读
   else { stopPlay(); toast('已读到最后一章'); }
 }
+
+
+// ================= 每日一句 =================
+let dailyH = null, dailyTimer;
+async function showDaily() {
+  if (!prefs.daily || sessionStorage.getItem('daily')) return;
+  sessionStorage.setItem('daily', '1');
+  const all = await DB.all('highlights'); if (!all.length) return;
+  const d = new Date(), seed = d.getFullYear() * 400 + d.getMonth() * 32 + d.getDate();   // 同一天是同一句
+  dailyH = all.sort((a, b) => a.ts - b.ts)[seed % all.length];
+  $('daily-text').textContent = dailyH.text.length > 160 ? dailyH.text.slice(0, 160) + '……' : dailyH.text;
+  $('daily-from').textContent = `——《${dailyH.bookName}》· ${dailyH.chapterTitle || ''}`;
+  $('daily').classList.remove('out'); $('daily').hidden = false;
+  dailyTimer = setTimeout(closeDaily, 9000);
+}
+function closeDaily() {
+  clearTimeout(dailyTimer); if ($('daily').hidden) return;
+  $('daily').classList.add('out'); setTimeout(() => { $('daily').hidden = true; }, 700);
+}
+$('daily-close').onclick = closeDaily;
+$('daily').onclick = e => { if (e.target.id === 'daily' || e.target.closest('.daily-card') && !e.target.closest('button')) closeDaily(); };
+$('daily-go').onclick = () => { closeDaily(); if (dailyH) openBookAt(dailyH.bookId, dailyH.chapterUrl, dailyH.segs[0].p); };
